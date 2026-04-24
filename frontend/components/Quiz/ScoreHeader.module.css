@@ -1,0 +1,182 @@
+/* ── Header Shell ────────────────────────────────────────────── */
+.header {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 1.75rem 2rem;
+  animation: fadeUp 0.4s ease;
+  box-shadow: var(--shadow-md);
+  position: relative;
+  overflow: hidden;
+}
+
+.header::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--amber) 0%, #fbbf24 50%, transparent 100%);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* ── Top Row ─────────────────────────────────────────────────── */
+.topRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+/* ── Meta (title area) ───────────────────────────────────────── */
+.meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.quizBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--amber);
+  background: var(--amber-dim);
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-full);
+  padding: 0.2rem 0.7rem;
+  margin-bottom: 0.6rem;
+}
+
+.quizTitle {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+  margin-bottom: 0.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quizSubject {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* ── Stat Cards ──────────────────────────────────────────────── */
+.stats {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.statCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  padding: 0.75rem 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  gap: 0.2rem;
+  transition: border-color 0.2s;
+}
+
+.statCard:hover {
+  border-color: var(--border-hover);
+}
+
+.statValue {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.statDenom {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-family: var(--font-body);
+}
+
+.statLabel {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+
+/* ── Grade Card Variant ──────────────────────────────────────── */
+.gradeCard {
+  border-color: var(--grade-color, var(--border));
+  background: color-mix(in srgb, var(--grade-color, transparent) 8%, var(--surface-2));
+}
+
+.gradeLetter {
+  color: var(--grade-color, var(--text-primary));
+}
+
+/* ── Timer Card Variant ──────────────────────────────────────── */
+.timerCard {
+  font-variant-numeric: tabular-nums;
+}
+
+.timerUrgent {
+  border-color: var(--red-border);
+  background: var(--red-dim);
+  animation: pulse-ring 1.5s ease-in-out infinite;
+}
+
+.timerUrgent .statValue {
+  color: var(--red);
+}
+
+/* ── Progress Bar ────────────────────────────────────────────── */
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.progressTrack {
+  flex: 1;
+  height: 5px;
+  background: var(--surface-2);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--amber) 0%, #fbbf24 100%);
+  border-radius: var(--radius-full);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  min-width: 4px;
+}
+
+.progressLabel {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.progressLabel strong {
+  color: var(--amber);
+  font-weight: 600;
+}

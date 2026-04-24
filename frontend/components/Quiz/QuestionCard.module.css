@@ -1,0 +1,245 @@
+/* ── Card ────────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 2rem;
+  animation: fadeUp 0.35s ease;
+  transition: border-color 0.2s;
+}
+
+.card:hover {
+  border-color: var(--border-hover);
+}
+
+/* ── Card Header ─────────────────────────────────────────────── */
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.4rem;
+}
+
+.questionIndex {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.questionIndex span {
+  color: var(--amber);
+}
+
+/* ── Status Pill ─────────────────────────────────────────────── */
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-full);
+  letter-spacing: 0.03em;
+}
+
+.statusPill.correct {
+  background: var(--green-dim);
+  border: 1px solid var(--green-border);
+  color: var(--green);
+}
+
+.statusPill.wrong {
+  background: var(--red-dim);
+  border: 1px solid var(--red-border);
+  color: var(--red);
+}
+
+.statusPill.unanswered {
+  background: var(--amber-dim);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+}
+
+/* ── Question Text ───────────────────────────────────────────── */
+.questionText {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.55;
+  margin-bottom: 1.5rem;
+}
+
+/* ── Options Grid ────────────────────────────────────────────── */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+/* ── Option Button ───────────────────────────────────────────── */
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.9rem 1.1rem;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.15s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.option::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.05), transparent);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+.option:hover:not(.answered) {
+  border-color: rgba(245, 158, 11, 0.45);
+  transform: translateX(3px);
+}
+
+.option:hover:not(.answered)::before {
+  opacity: 1;
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.option.answered {
+  cursor: default;
+}
+
+/* ── Option States ───────────────────────────────────────────── */
+.option.correct {
+  border-color: var(--green-border);
+  background: var(--green-dim);
+}
+
+.option.wrong {
+  border-color: var(--red-border);
+  background: var(--red-dim);
+}
+
+.option.missed {
+  border-color: var(--green-border);
+  background: color-mix(in srgb, #22c55e 4%, var(--surface-2));
+  opacity: 0.75;
+}
+
+/* ── Option Letter Badge ─────────────────────────────────────── */
+.optionLetter {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: var(--border);
+  color: var(--text-secondary);
+  transition: background 0.2s, color 0.2s;
+  letter-spacing: 0.02em;
+}
+
+.option.correct .optionLetter {
+  background: var(--green);
+  color: #fff;
+}
+
+.option.wrong .optionLetter {
+  background: var(--red);
+  color: #fff;
+}
+
+.option.missed .optionLetter {
+  background: var(--green);
+  color: #fff;
+}
+
+.option:hover:not(.answered) .optionLetter {
+  background: var(--amber);
+  color: #0a0f1e;
+}
+
+/* ── Option Text ─────────────────────────────────────────────── */
+.optionText {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.45;
+  flex: 1;
+  font-weight: 400;
+}
+
+.option.correct .optionText,
+.option.missed .optionText {
+  font-weight: 500;
+}
+
+/* ── Option Icon (check / x) ─────────────────────────────────── */
+.optionIcon {
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.2s, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.option.correct .optionIcon,
+.option.wrong .optionIcon {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ── Explanation ─────────────────────────────────────────────── */
+.explanation {
+  margin-top: 1.25rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--blue-dim);
+  border: 1px solid rgba(96, 165, 250, 0.2);
+  border-radius: var(--radius-md);
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  animation: fadeUp 0.3s ease;
+  display: flex;
+  gap: 0.65rem;
+}
+
+.explanationIcon {
+  color: var(--blue);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.explanation p {
+  margin: 0;
+}
+
+.explanation strong {
+  color: var(--blue);
+  font-weight: 600;
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
