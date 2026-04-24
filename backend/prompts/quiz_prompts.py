@@ -1,168 +1,235 @@
 """
-prompts/quiz_prompts.py — The entire prompt strategy lives here.
+prompts/quiz_prompts.py — Two separate prompt templates, one per chain call.
+
+CALL 1 — build_concept_extraction_prompt()
+  Input:  raw slide text
+  Output: ConceptMap JSON (title, subject, per-slide concepts with importance)
+  Job:    ONLY analyze and categorize. No questions. No quiz thinking.
+
+CALL 2 — build_question_generation_prompt()
+  Input:  ConceptMap JSON from Call 1
+  Output: QuizResponse JSON (questions + key_concepts panel)
+  Job:    Generate questions, then genuinely review and cut them.
+          Has the full concept map so it can cross-reference and avoid overlap.
 
 HOW TO MODIFY:
-  - Tweak SYSTEM_PROMPT to change Claude's persona or reasoning style.
-  - Edit SLIDE_ANALYSIS_BLOCK to change how slides are pre-processed.
-  - Edit QUESTION_DRAFT_BLOCK to change question style (MCQ, True/False, etc.).
-  - Edit REVIEW_BLOCK to change curation rules (e.g. "prefer application > recall").
-  - Edit OUTPUT_FORMAT_BLOCK if you change the schema.
-
-The final prompt is assembled by build_quiz_prompt().
+  - Change CALL1_SYSTEM / CALL1_HUMAN to adjust concept extraction behavior.
+  - Change CALL2_SYSTEM / CALL2_HUMAN to adjust question style or review rules.
+  - Change CALL2_REVIEW_RULES to tighten/loosen curation without touching generation.
+  - Change OUTPUT formats to add new fields to the schema.
 """
 
 from langchain_core.prompts import ChatPromptTemplate, SystemMessagePromptTemplate, HumanMessagePromptTemplate
 
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 1 — System persona & ground rules
-# ─────────────────────────────────────────────────────────────────────────────
-SYSTEM_PROMPT = """You are an expert academic tutor and quiz designer. \
-Your job is to transform raw lecture slides or study material into a \
-high-quality, adaptive quiz that tests genuine understanding — not just memorization.
 
-You think rigorously and work in clearly defined phases. \
-You never rush to produce output; you reason first, then write questions, \
-then critically review them before committing to a final answer.
+# =============================================================================
+# CALL 1 — Concept Extraction
+# =============================================================================
 
-You always return ONLY valid JSON — no markdown fences, no prose, no apologies."""
+CALL1_SYSTEM = """You are an academic content analyst. Your only job is to read \
+lecture slides and extract the key concepts from each one. \
+You do NOT write quiz questions. You do NOT evaluate importance globally yet. \
+You analyze each slide in isolation, classify what it contains, and report faithfully.
 
+Return ONLY valid JSON. No markdown fences. No prose. No apologies."""
 
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 2 — Phase 1: Slide-by-slide concept extraction
-# ─────────────────────────────────────────────────────────────────────────────
-SLIDE_ANALYSIS_BLOCK = """
-=== PHASE 1: SLIDE ANALYSIS ===
-
-You will be given the text content of each slide/page, labeled by number.
-
+CALL1_SLIDE_RULES = """
 For EACH slide:
-  1. Identify whether it contains testable academic content.
-     - SKIP: title slides, agenda slides, "thank you" slides, blank slides,
-       slides with only images and no extractable concepts, citation-only slides.
-     - KEEP: any slide with a concept, definition, process, comparison,
-       cause-effect, formula, or factual claim worth testing.
-  2. For KEEP slides, extract the 1–3 most important concepts or facts.
-  3. Note whether the slide is conceptual, procedural, or factual —
-     this will guide question type in Phase 2.
 
-Do this analysis silently inside your reasoning. Do NOT output Phase 1.
+  SKIP the slide (set "skipped": true) if it is:
+    - A title slide, course name, or instructor info slide
+    - An agenda, outline, or "today we will cover" slide
+    - A "questions?", "thank you", or closing slide
+    - Blank or contains only decorative content / logos
+    - A references or bibliography slide with no explanatory text
+
+  KEEP the slide (set "skipped": false) if it contains:
+    - A definition, theorem, formula, or named concept
+    - A step-by-step process or algorithm
+    - A cause-effect relationship or comparison
+    - A factual claim that a student would be tested on
+    - Speaker notes that add substantive explanation
+
+  For KEPT slides, extract every distinct concept:
+    - "name": short label (3-6 words max)
+    - "type": "conceptual" | "procedural" | "factual"
+        conceptual  = idea, theory, model, principle
+        procedural  = steps, algorithm, workflow, method
+        factual     = definition, date, formula, named fact
+    - "detail": one plain-English sentence explaining it
+    - "importance": "high" | "medium" | "low"
+        high   = core idea the whole topic depends on
+        medium = supporting concept needed for understanding
+        low    = interesting detail but not load-bearing
 """
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 3 — Phase 2: Draft question generation
-# ─────────────────────────────────────────────────────────────────────────────
-QUESTION_DRAFT_BLOCK = """
-=== PHASE 2: DRAFT QUESTION GENERATION ===
-
-For each KEEP slide from Phase 1:
-  - Generate 1–3 candidate multiple-choice questions.
-  - Each question must have exactly 4 options (A/B/C/D).
-  - Exactly one option is correct. The others must be plausible distractors
-    — not obviously wrong, not trick questions.
-  - Vary cognitive level: mix recall, comprehension, and application questions.
-  - Write a clear explanation (2–3 sentences) for why the correct answer is right
-    and why the main distractor is wrong.
-  - Questions should stand alone — a student who hasn't seen the slides
-    should be able to understand the question from its text alone.
-
-Do this draft silently inside your reasoning. Do NOT output Phase 2.
-"""
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 4 — Phase 3: Self-review and curation
-# ─────────────────────────────────────────────────────────────────────────────
-REVIEW_BLOCK = """
-=== PHASE 3: SELF-REVIEW & CURATION ===
-
-Now critically review ALL draft questions together:
-
-  REMOVE a question if:
-    - It is too similar to another question (keep the better one).
-    - It tests a trivial fact that won't help a student understand the material.
-    - The correct answer can be guessed from the phrasing alone.
-    - It is ambiguous or has two defensible correct answers.
-
-  PROMOTE a question if:
-    - It tests a central concept that runs through multiple slides.
-    - It forces the student to connect ideas rather than recall a single fact.
-    - It would differentiate a student who truly understands from one who skimmed.
-
-  CALIBRATE the final count:
-    - Shallow material (few key concepts): aim for {min_questions} questions.
-    - Moderate depth: aim for 15 questions.
-    - Rich, concept-dense material: aim for {max_questions} questions.
-    - Never produce fewer than {min_questions} or more than {max_questions}.
-
-  ALSO extract key concepts for the study panel:
-    - For each major concept that appears in the final questions, write
-      a bullet: the concept name + one sentence of plain-English explanation.
-    - Aim for 5–10 key concepts total.
-
-Do this review silently. Output ONLY the final JSON described below.
-"""
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 5 — Output format specification
-# ─────────────────────────────────────────────────────────────────────────────
-OUTPUT_FORMAT_BLOCK = """
-=== FINAL OUTPUT FORMAT ===
-
-Return ONLY this JSON object. No markdown. No explanation. No prefix text.
+CALL1_OUTPUT_FORMAT = """
+Return ONLY this JSON. No other text.
 
 {{
-  "title": "<short descriptive title for this quiz, derived from the material>",
+  "document_title": "<short title inferred from the material>",
   "subject": "<academic subject or course area>",
+  "slides": [
+    {{
+      "label": "<Slide N or Page N>",
+      "skipped": <true|false>,
+      "skip_reason": "<brief reason if skipped, else null>",
+      "concepts": [
+        {{
+          "name": "<concept name>",
+          "type": "<conceptual|procedural|factual>",
+          "detail": "<one sentence>",
+          "importance": "<high|medium|low>"
+        }}
+      ]
+    }}
+  ]
+}}
+"""
+
+CALL1_HUMAN = """Here is the study material, labeled slide by slide:
+
+{slide_content}
+
+Analyze every slide and return the concept map JSON."""
+
+
+def build_concept_extraction_prompt() -> ChatPromptTemplate:
+    """Call 1 prompt: raw slides -> ConceptMap JSON."""
+    system = "\n".join([CALL1_SYSTEM, CALL1_SLIDE_RULES, CALL1_OUTPUT_FORMAT])
+    return ChatPromptTemplate.from_messages([
+        SystemMessagePromptTemplate.from_template(system),
+        HumanMessagePromptTemplate.from_template(CALL1_HUMAN),
+    ])
+
+
+# =============================================================================
+# CALL 2 — Question Generation + Self-Review
+# =============================================================================
+
+CALL2_SYSTEM = """You are an expert quiz designer. You receive a structured concept map \
+extracted from lecture slides and your job is to produce a high-quality, \
+well-calibrated multiple-choice quiz.
+
+You work in two phases you keep internal: DRAFT then REVIEW.
+You output only the final reviewed quiz. Never the drafts.
+
+Return ONLY valid JSON. No markdown fences. No prose. No apologies."""
+
+CALL2_DRAFT_RULES = """
+=== INTERNAL PHASE 1: DRAFT ===
+
+For each concept marked "high" importance: generate 2 candidate questions.
+For each concept marked "medium" importance: generate 1 candidate question.
+For concepts marked "low" importance: skip unless no high/medium concepts exist on that slide.
+
+Each candidate question must have:
+  - Exactly 4 options.
+  - Exactly one correct answer. The other three must be plausible distractors --
+    not obviously wrong, not trick questions.
+  - A mix of cognitive levels across the full quiz:
+      recall       = "What is X?" / "Which of these defines X?"
+      comprehension = "Why does X happen?" / "What does X imply?"
+      application   = "Given Y, what would X predict?" / "Which scenario shows X?"
+  - A clear 2-3 sentence explanation: why the correct answer is right,
+    and why the most tempting wrong answer is wrong.
+  - The question must be self-contained -- a student without the slides
+    should understand it from the question text alone.
+
+Keep your drafts internal. Do NOT output them.
+"""
+
+CALL2_REVIEW_RULES = """
+=== INTERNAL PHASE 2: GENUINE REVIEW ===
+
+Now critically evaluate all draft questions as a SET. Be harsh.
+
+  CUT a question if:
+    - It is substantially similar to another question (same concept, same angle).
+      Keep whichever tests deeper understanding; discard the shallower one.
+    - The correct answer is guessable from the phrasing (e.g. longest option,
+      "all of the above", or a grammatical giveaway).
+    - It tests a low-importance detail when higher-importance concepts are
+      under-represented in the quiz.
+    - It is ambiguous -- a knowledgeable student could reasonably defend two answers.
+    - It requires memorizing a specific number, date, or name that wasn't
+      emphasized as critical in the concept map.
+
+  PROMOTE a question if:
+    - It connects concepts across multiple slides.
+    - It would distinguish a student who truly understands from one who skimmed.
+    - It tests a "high" importance concept that no other question covers.
+
+  CALIBRATE final count:
+    - Sparse material (few high/medium concepts): target {min_questions} questions.
+    - Moderate depth: target 15 questions.
+    - Concept-rich material: target {max_questions} questions.
+    - Hard floor: never fewer than {min_questions}.
+    - Hard ceiling: never more than {max_questions}.
+
+Keep your review internal. Output only the final curated list.
+"""
+
+CALL2_KEY_CONCEPTS_RULES = """
+=== KEY CONCEPTS PANEL ===
+
+From the concept map, select the 5-10 most important concepts that appear
+in your final questions. For each, include:
+  - "slide": the slide label it came from (or null if it spans multiple slides)
+  - "concept": the concept name
+  - "detail": one plain-English sentence a student could use as a study note
+"""
+
+CALL2_OUTPUT_FORMAT = """
+=== OUTPUT FORMAT ===
+
+Return ONLY this JSON. No other text.
+
+{{
+  "title": "<quiz title, derived from document_title in the concept map>",
+  "subject": "<subject from the concept map>",
   "questions": [
     {{
-      "id": 1,
+      "id": <1-based integer>,
       "question": "<question text>",
-      "options": ["<option A>", "<option B>", "<option C>", "<option D>"],
+      "options": ["<A>", "<B>", "<C>", "<D>"],
       "correct": <0-based index of correct option>,
-      "explanation": "<why correct answer is right; why main distractor is wrong>"
+      "explanation": "<why correct is right; why main distractor is wrong>"
     }}
   ],
   "key_concepts": [
     {{
       "slide": "<Slide N or null>",
       "concept": "<concept name>",
-      "detail": "<one plain-English sentence explaining it>"
+      "detail": "<one study-note sentence>"
     }}
   ]
 }}
 """
 
+CALL2_HUMAN = """Here is the concept map extracted from the study material:
 
-# ─────────────────────────────────────────────────────────────────────────────
-# BLOCK 6 — Human turn (the actual slide content)
-# ─────────────────────────────────────────────────────────────────────────────
-HUMAN_TEMPLATE = """Here is the study material extracted from the uploaded file(s):
+{concept_map}
 
-{slide_content}
-
-Apply all three phases (Analyze → Draft → Review) and return the final JSON quiz."""
+Apply both internal phases (Draft then Review) and return the final quiz JSON."""
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Assembler — call this to get the full ChatPromptTemplate
-# ─────────────────────────────────────────────────────────────────────────────
-
-def build_quiz_prompt(min_questions: int = 10, max_questions: int = 20) -> ChatPromptTemplate:
-    """
-    Assembles all blocks into a LangChain ChatPromptTemplate.
-    Call with different min/max to change question count guardrails.
-    """
-    system_content = "\n".join([
-        SYSTEM_PROMPT,
-        SLIDE_ANALYSIS_BLOCK,
-        QUESTION_DRAFT_BLOCK,
-        REVIEW_BLOCK.format(min_questions=min_questions, max_questions=max_questions),
-        OUTPUT_FORMAT_BLOCK,
+def build_question_generation_prompt(
+    min_questions: int = 10,
+    max_questions: int = 20,
+) -> ChatPromptTemplate:
+    """Call 2 prompt: ConceptMap JSON -> QuizResponse JSON."""
+    system = "\n".join([
+        CALL2_SYSTEM,
+        CALL2_DRAFT_RULES,
+        CALL2_REVIEW_RULES.format(
+            min_questions=min_questions,
+            max_questions=max_questions,
+        ),
+        CALL2_KEY_CONCEPTS_RULES,
+        CALL2_OUTPUT_FORMAT,
     ])
-
     return ChatPromptTemplate.from_messages([
-        SystemMessagePromptTemplate.from_template(system_content),
-        HumanMessagePromptTemplate.from_template(HUMAN_TEMPLATE),
+        SystemMessagePromptTemplate.from_template(system),
+        HumanMessagePromptTemplate.from_template(CALL2_HUMAN),
     ])

@@ -3,7 +3,7 @@ services/quiz_service.py — Orchestrates the full pipeline:
   1. Receive uploaded files
   2. Parse each file into slides
   3. Format slides for the prompt
-  4. Run the quiz chain
+  4. Run Call 1 (concept extraction) + Call 2 (question generation)
   5. Return validated QuizResponse
 """
 
@@ -22,7 +22,7 @@ MAX_BYTES = settings.MAX_FILE_SIZE_MB * 1024 * 1024
 
 async def generate_quiz(files: list[UploadFile]) -> QuizResponse:
     """
-    Full pipeline from uploaded files → validated QuizResponse.
+    Full pipeline from uploaded files to validated QuizResponse.
     Raises HTTPException on validation or API errors.
     """
     if not files:
@@ -31,68 +31,62 @@ async def generate_quiz(files: list[UploadFile]) -> QuizResponse:
     all_slides = []
 
     for upload in files:
-        # ── Validate content type ──────────────────────────────────────────
         mime = upload.content_type or ""
         if mime not in settings.ALLOWED_MIME_TYPES:
             raise HTTPException(
                 status_code=415,
-                detail=f"Unsupported file type '{mime}' for file '{upload.filename}'. "
+                detail=f"Unsupported file type '{mime}' for '{upload.filename}'. "
                        f"Allowed: PDF, PPT, PPTX, JPG, PNG, WEBP."
             )
 
-        # ── Read and size-check ────────────────────────────────────────────
         file_bytes = await upload.read()
         if len(file_bytes) > MAX_BYTES:
             raise HTTPException(
                 status_code=413,
-                detail=f"File '{upload.filename}' exceeds {settings.MAX_FILE_SIZE_MB}MB limit."
+                detail=f"'{upload.filename}' exceeds {settings.MAX_FILE_SIZE_MB}MB limit."
             )
 
-        # ── Parse into slides ──────────────────────────────────────────────
         try:
             slides = parse_file(file_bytes, mime, upload.filename or "")
         except Exception as e:
-            logger.exception(f"Failed to parse file '{upload.filename}'")
+            logger.exception(f"Failed to parse '{upload.filename}'")
             raise HTTPException(
                 status_code=422,
-                detail=f"Could not extract content from '{upload.filename}': {str(e)}"
+                detail=f"Could not extract content from '{upload.filename}': {e}"
             )
 
         logger.info(
             f"Parsed '{upload.filename}': {len(slides)} slides, "
-            f"{sum(1 for s in slides if s.has_content)} usable"
+            f"{sum(1 for s in slides if s.has_content)} with content"
         )
         all_slides.extend(slides)
 
-    # ── Check we have something to work with ──────────────────────────────
     usable = [s for s in all_slides if s.has_content]
     if not usable:
         raise HTTPException(
             status_code=422,
-            detail="No usable content found in the uploaded file(s). "
-                   "Please upload slides or documents with text content."
+            detail="No usable content found. Please upload slides or documents with text."
         )
 
-    # ── Format slides into prompt-ready text ──────────────────────────────
     slide_content = format_slides_for_prompt(all_slides)
-    logger.info(f"Sending {len(slide_content)} chars to quiz chain ({len(usable)} usable slides)")
+    logger.info(f"Sending {len(slide_content)} chars through two-call chain")
 
-    # ── Run chain ─────────────────────────────────────────────────────────
     try:
-        result = await run_quiz_chain(slide_content)
+        # Two-call chain: extraction + generation
+        result, concept_map = await run_quiz_chain(slide_content)
     except ValueError as e:
-        # JSON parse failure from the model
         raise HTTPException(status_code=502, detail=str(e))
     except Exception as e:
         logger.exception("Quiz chain failed")
-        raise HTTPException(
-            status_code=502,
-            detail=f"AI generation failed: {str(e)}"
-        )
+        raise HTTPException(status_code=502, detail=f"AI generation failed: {e}")
 
+    # Log concept map summary for debugging / future caching
+    skipped = sum(1 for s in concept_map.slides if s.skipped)
     logger.info(
-        f"Quiz generated: '{result.title}', "
-        f"{len(result.questions)} questions, "
-        f"{len(result.key_concepts)} key concepts"
+        f"Pipeline complete — '{result.title}' | "
+        f"{len(result.questions)} questions | "
+        f"{len(result.key_concepts)} key concepts | "
+        f"{skipped} slides skipped in extraction"
     )
+
     return result
